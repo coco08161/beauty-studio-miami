@@ -108,24 +108,33 @@
       new FormData(form).forEach(function (v, k) { if (k !== "_next") data[k] = typeof v === "string" ? v.trim() : v; });
 
       sending = true; btn.disabled = true; btnLabel.textContent = "Sending…"; status.textContent = "";
-      var ctrl = "AbortController" in window ? new AbortController() : null;
-      var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 12000);
+      // FormSubmit can take a minute to answer. After 10 s we thank the visitor
+      // and keep waiting in the background (no resend, so no duplicate emails);
+      // a late failure updates the note so the request isn't silently lost.
+      var slow = false, late = null;
+      var slowTimer = setTimeout(function () {
+        slow = true; done();
+        if (success) { late = document.createElement("p"); late.className = "form-late"; success.appendChild(late);
+          late.innerHTML = 'It can take a minute to reach us. If you don’t hear back within one business day, please call <a href="tel:+17865362111">786.536.2111</a>.'; }
+      }, 10000);
 
       fetch(form.action.replace("formsubmit.co/", "formsubmit.co/ajax/"), {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify(data),
-        signal: ctrl ? ctrl.signal : undefined
+        body: JSON.stringify(data)
       }).then(function (res) {
         if (!res.ok) throw new Error("HTTP " + res.status);
         return res.json().catch(function () { return {}; });
       }).then(function (json) {
         if (json && (json.success === false || json.success === "false")) throw new Error(json.message || "Not sent");
-        done();
+        clearTimeout(slowTimer);
+        if (!slow) done(); else if (late) late.textContent = "Received. We’ll be in touch soon.";
       }).catch(function () {
+        clearTimeout(slowTimer);
+        if (slow) { if (late) late.innerHTML = 'We couldn’t confirm your request reached us. Please call <a href="tel:+17865362111">786.536.2111</a> so we don’t miss it.'; return; }
         status.innerHTML = fallback;
         sending = false; btn.disabled = false; btnLabel.textContent = "Try again";
-      }).then(function () { clearTimeout(timer); });
+      });
     });
     form.addEventListener("input", function (e) {
       var f = e.target.closest(".field");
